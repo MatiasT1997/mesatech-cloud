@@ -1,0 +1,14 @@
+[Unit]
+Description=MesaTech - BFF / Resource Server (puerto 8080, expuesto a API Gateway)
+After=network.target mesatech-ms-solicitudes.service mesatech-ms-catalogo.service
+
+[Service]
+User=mesatech
+WorkingDirectory=/opt/mesatech
+EnvironmentFile=/etc/mesatech/bff.env
+ExecStart=/usr/bin/java -Xms128m -Xmx256m -jar /opt/mesatech/bff.jar
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

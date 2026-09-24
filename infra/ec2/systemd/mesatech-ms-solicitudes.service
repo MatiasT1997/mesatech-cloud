@@ -1,0 +1,15 @@
+[Unit]
+Description=MesaTech - Microservicio de solicitudes (puerto 8081, solo localhost)
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=mesatech
+WorkingDirectory=/opt/mesatech
+EnvironmentFile=/etc/mesatech/ms-solicitudes.env
+ExecStart=/usr/bin/java -Xms128m -Xmx256m -jar /opt/mesatech/ms-solicitudes.jar
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

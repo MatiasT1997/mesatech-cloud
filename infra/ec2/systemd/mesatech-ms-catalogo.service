@@ -1,0 +1,15 @@
+[Unit]
+Description=MesaTech - Microservicio de catalogo (puerto 8082, solo localhost)
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=mesatech
+WorkingDirectory=/opt/mesatech
+EnvironmentFile=/etc/mesatech/ms-catalogo.env
+ExecStart=/usr/bin/java -Xms128m -Xmx256m -jar /opt/mesatech/ms-catalogo.jar
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

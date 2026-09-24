@@ -1,0 +1,22 @@
+# Secretos y configuracion local
+.env
+.env.local
+*.env
+!*.env.example
+*.pem
+*.ppk
+
+# Java / Maven
+target/
+*.class
+.idea/
+*.iml
+.vscode/
+
+# Node / React
+node_modules/
+frontend/build/
+
+# SO
+.DS_Store
+Thumbs.db
