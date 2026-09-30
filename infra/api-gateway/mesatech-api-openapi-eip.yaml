@@ -29,7 +29,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -42,7 +42,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -54,7 +54,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -67,7 +67,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -80,7 +80,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -93,7 +93,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -106,7 +106,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -119,7 +119,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -132,7 +132,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -145,7 +145,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -157,7 +157,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:
@@ -170,7 +170,7 @@ paths:
       x-amazon-apigateway-integration:
         type: http_proxy
         httpMethod: ANY
-        uri: "http://100.58.107.12:8080"
+        uri: "http://44.217.14.176:8080"
         connectionType: INTERNET
         payloadFormatVersion: "1.0"
         requestParameters:

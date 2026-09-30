@@ -1,0 +1,5 @@
+REACT_APP_CLIENT_ID=e910de58-1c30-4a0d-b112-273e1d234241
+REACT_APP_TENANT_ID=c4e12a21-a307-47c9-bd2f-74e437c322d9
+REACT_APP_REDIRECT_URI=http://localhost:3000
+REACT_APP_API_CLIENT_ID=d09bc9fb-a2f7-4ea6-b9ec-e03eafd8a486
+REACT_APP_API_BASE_URL=https://bfbvvki008.execute-api.us-east-1.amazonaws.com
