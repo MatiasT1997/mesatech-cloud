@@ -34,9 +34,13 @@ systemctl enable --now postgresql
 systemctl restart postgresql
 
 echo "==> 3/5 Bases de datos y usuarios (una BD por microservicio)"
+# El usuario postgres no puede leer dentro de /home/ec2-user: se copia a /tmp
+cp "$HERE/init-db.sql" /tmp/init-db.sql
+chmod 644 /tmp/init-db.sql
 sudo -u postgres psql -v ON_ERROR_STOP=1 \
   -v pass_sol="$DB_PASS_SOLICITUDES" -v pass_cat="$DB_PASS_CATALOGO" \
-  -f "$HERE/init-db.sql"
+  -f /tmp/init-db.sql
+rm -f /tmp/init-db.sql
 
 echo "==> 4/5 Usuario de sistema, carpetas y variables de entorno"
 id mesatech &>/dev/null || useradd --system --home "$APP_DIR" --shell /sbin/nologin mesatech
