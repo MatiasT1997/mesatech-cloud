@@ -2,7 +2,10 @@ package com.mesatech.solicitudes;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mesatech.solicitudes.model.CategoriaLocal;
 import com.mesatech.solicitudes.model.EstadoSolicitud;
+import com.mesatech.solicitudes.repository.CategoriaLocalRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -20,6 +23,27 @@ class SolicitudFlujoTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired CategoriaLocalRepository categoriasLocales;
+
+    /**
+     * EP2: crear una solicitud exige que la categoria ya exista como copia
+     * local. En produccion esa copia llega por la cola; en las pruebas se
+     * siembra directamente para no depender de un broker.
+     */
+    @BeforeEach
+    void sembrarCopiaLocalDeCategoria() {
+        if (!categoriasLocales.existsById(1L)) {
+            CategoriaLocal c = new CategoriaLocal();
+            c.setCategoriaId(1L);
+            c.setNombre("Hardware");
+            c.setDescripcion("Equipos, impresoras y perifericos");
+            c.setActiva(true);
+            c.setEventId("00000000-0000-0000-0000-000000000001");
+            c.setTipoEvento("categoria.creada");
+            c.setFechaEvento(java.time.Instant.parse("2026-11-05T00:00:00Z"));
+            categoriasLocales.save(c);
+        }
+    }
 
     private long crear() throws Exception {
         String body = mvc.perform(post("/internal/solicitudes")
@@ -67,6 +91,16 @@ class SolicitudFlujoTest {
                 .andExpect(jsonPath("$.length()").value(5));
         mvc.perform(get("/internal/solicitudes/usuario/oid-cliente"))
                 .andExpect(status().isOk());
+    }
+
+    /** EP2: sin copia local de la categoria, la solicitud no se puede registrar. */
+    @Test
+    void rechazaCategoriaQueAunNoLlegoPorLaCola() throws Exception {
+        mvc.perform(post("/internal/solicitudes")
+                        .header("X-User-Id", "oid-cliente")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"titulo\":\"Prueba\",\"descripcion\":\"x\",\"categoriaId\":9999,\"prioridadId\":2}"))
+                .andExpect(status().isConflict());
     }
 
     @Test

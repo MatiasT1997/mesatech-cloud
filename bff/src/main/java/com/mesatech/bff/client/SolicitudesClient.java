@@ -59,6 +59,14 @@ public class SolicitudesClient {
                 .retrieve().body(JsonNode.class);
     }
 
+    /**
+     * EP2: copia local de categorias que el microservicio de Solicitudes recibio
+     * por mensajeria. No consulta el RDS de Catalogo.
+     */
+    public JsonNode categoriasDisponibles() {
+        return http.get().uri("/internal/categorias").retrieve().body(JsonNode.class);
+    }
+
     private static String enc(String v) {
         return v == null ? "" : URLEncoder.encode(v, StandardCharsets.UTF_8);
     }

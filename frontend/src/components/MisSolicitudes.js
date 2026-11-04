@@ -7,6 +7,8 @@ import Historial from "./Historial";
 export default function MisSolicitudes() {
   const { instance } = useMsal();
   const [catalogo, setCatalogo] = useState({ categorias: [], prioridades: [] });
+  // EP2: categorias disponibles = copia local en RDS Solicitudes, recibida por la cola.
+  const [disponibles, setDisponibles] = useState([]);
   const [version, setVersion] = useState("v1");
   const [datos, setDatos] = useState(null);
   const [form, setForm] = useState({ titulo: "", descripcion: "", categoriaId: "", prioridadId: "" });
@@ -24,7 +26,13 @@ export default function MisSolicitudes() {
   }, [instance, version]);
 
   useEffect(() => {
+    // Las prioridades se siguen leyendo del catalogo original.
     api(instance, "GET", "/v1/catalogo").then(setCatalogo).catch(setError);
+    // Las categorias, en cambio, salen de la copia local: son las unicas que
+    // el microservicio de Solicitudes acepta al registrar una solicitud.
+    api(instance, "GET", "/v1/categorias-disponibles")
+      .then((d) => setDisponibles(Array.isArray(d) ? d : []))
+      .catch(setError);
   }, [instance]);
 
   useEffect(() => {
@@ -71,10 +79,14 @@ export default function MisSolicitudes() {
             <select required value={form.categoriaId}
               onChange={(e) => setForm({ ...form, categoriaId: e.target.value })}>
               <option value="">Seleccione…</option>
-              {catalogo.categorias.filter((c) => c.activa !== false).map((c) => (
-                <option key={c.id} value={c.id}>{c.nombre}</option>
+              {disponibles.filter((c) => c.activa !== false).map((c) => (
+                <option key={c.categoriaId} value={c.categoriaId}>{c.nombre}</option>
               ))}
             </select>
+            <small className="muted">
+              {disponibles.length} categoría(s) disponibles en este servicio. Una categoría
+              recién creada aparece aquí cuando su evento se consume desde la cola.
+            </small>
           </label>
           <label>Prioridad
             <select required value={form.prioridadId}

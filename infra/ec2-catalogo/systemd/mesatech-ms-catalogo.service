@@ -1,0 +1,16 @@
+[Unit]
+Description=MesaTech EP2 - ms-catalogo (publicador, puerto 8082 solo localhost)
+# Ya no depende de postgresql local: la base vive en Amazon RDS.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mesatech
+WorkingDirectory=/opt/mesatech
+EnvironmentFile=/etc/mesatech/ms-catalogo.env
+ExecStart=/usr/bin/java -Xms128m -Xmx320m -jar /opt/mesatech/ms-catalogo.jar
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

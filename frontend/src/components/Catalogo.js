@@ -11,14 +11,24 @@ import { Alerta } from "./comunes";
 export default function Catalogo({ esAdmin }) {
   const { instance } = useMsal();
   const [catalogo, setCatalogo] = useState({ categorias: [], prioridades: [] });
+  // EP2: copia local que vive en RDS Solicitudes y que llego por RabbitMQ.
+  const [disponibles, setDisponibles] = useState([]);
   const [cat, setCat] = useState({ nombre: "", descripcion: "" });
   const [pri, setPri] = useState({ nombre: "", nivel: 3, slaHoras: 24 });
   const [error, setError] = useState(null);
   const [ok, setOk] = useState(null);
 
   const cargar = useCallback(() => {
+    // Original: RDS Catalogo, a traves del microservicio propietario.
     api(instance, "GET", "/v1/catalogo").then(setCatalogo).catch(setError);
+    // Copia: RDS Solicitudes. Llega por la cola, con un pequeno retraso.
+    api(instance, "GET", "/v1/categorias-disponibles")
+      .then((d) => setDisponibles(Array.isArray(d) ? d : []))
+      .catch(() => setDisponibles([]));
   }, [instance]);
+
+  /** Una categoria esta sincronizada cuando su evento ya fue consumido. */
+  const sincronizada = (id) => disponibles.some((d) => d.categoriaId === id);
   useEffect(() => { cargar(); }, [cargar]);
 
   const ejecutar = async (metodo, ruta, body, mensaje) => {
@@ -59,6 +69,7 @@ export default function Catalogo({ esAdmin }) {
       <section className="card ancho">
         <div className="fila">
           <h3>Catálogo</h3>
+          <button className="btn chico" onClick={cargar}>Actualizar</button>
           {!esAdmin && (
             <button className="btn chico peligro"
               onClick={() => ejecutar("POST", "/v1/catalogo/categorias",
@@ -70,12 +81,22 @@ export default function Catalogo({ esAdmin }) {
         <Alerta error={error} ok={ok} />
 
         <h4>Categorías</h4>
+        <p className="muted">
+          La columna <strong>En Solicitudes</strong> indica si la copia local ya llegó por
+          la cola de RabbitMQ. Hasta que aparezca sincronizada, la categoría no se puede
+          usar para registrar una solicitud.
+        </p>
         <table>
-          <thead><tr><th>#</th><th>Nombre</th><th>Descripción</th><th>Activa</th>{esAdmin && <th>Acciones</th>}</tr></thead>
+          <thead><tr><th>#</th><th>Nombre</th><th>Descripción</th><th>Activa</th><th>En Solicitudes</th>{esAdmin && <th>Acciones</th>}</tr></thead>
           <tbody>
             {catalogo.categorias.map((c) => (
               <tr key={c.id}>
                 <td>{c.id}</td><td>{c.nombre}</td><td>{c.descripcion}</td><td>{c.activa ? "Sí" : "No"}</td>
+                <td>
+                  {sincronizada(c.id)
+                    ? <span className="chip ok">Sincronizada</span>
+                    : <span className="chip pendiente">Pendiente del evento</span>}
+                </td>
                 {esAdmin && (
                   <td>
                     <button className="btn chico" onClick={() => toggleCategoria(c)}>

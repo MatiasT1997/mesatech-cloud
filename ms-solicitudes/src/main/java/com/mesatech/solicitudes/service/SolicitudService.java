@@ -23,14 +23,27 @@ public class SolicitudService {
 
     private final SolicitudRepository solicitudes;
     private final HistorialRepository historial;
+    private final CategoriaLocalService categoriasLocales;
 
-    public SolicitudService(SolicitudRepository solicitudes, HistorialRepository historial) {
+    public SolicitudService(SolicitudRepository solicitudes, HistorialRepository historial,
+                            CategoriaLocalService categoriasLocales) {
         this.solicitudes = solicitudes;
         this.historial = historial;
+        this.categoriasLocales = categoriasLocales;
     }
 
     @Transactional
     public Solicitud crear(CrearSolicitud req, Usuario usuario) {
+
+        // EP2: la categoria se valida contra la COPIA LOCAL en RDS Solicitudes,
+        // que llego por mensajeria. Nunca se consulta el RDS de Catalogo.
+        if (!categoriasLocales.existe(req.categoriaId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La categoria " + req.categoriaId() + " todavia no esta disponible en este "
+                    + "servicio. Si se acaba de crear en Catalogo, su evento aun no ha sido "
+                    + "consumido desde la cola.");
+        }
+
         Solicitud s = new Solicitud();
         s.setTitulo(req.titulo().trim());
         s.setDescripcion(req.descripcion().trim());

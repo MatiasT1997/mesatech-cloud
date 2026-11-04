@@ -1,0 +1,15 @@
+[Unit]
+Description=MesaTech EP2 - ms-solicitudes (consumidor, puerto 8081)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mesatech
+WorkingDirectory=/opt/mesatech
+EnvironmentFile=/etc/mesatech/ms-solicitudes.env
+ExecStart=/usr/bin/java -Xms128m -Xmx320m -jar /opt/mesatech/ms-solicitudes.jar
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

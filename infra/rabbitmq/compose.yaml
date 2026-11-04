@@ -1,0 +1,72 @@
+# =============================================================================
+# MesaTech Cloud - EP2
+# Broker RabbitMQ en la EC2 C (Ubuntu 24.04 LTS)
+#
+#   docker compose config --quiet     valida el archivo sin levantarlo
+#   docker compose pull               descarga la imagen
+#   docker compose up -d              arranca el contenedor
+#   docker compose ps                 estado
+#   docker logs -f rabbitmq           logs en vivo
+#
+# Las credenciales NO viven aqui: se leen del archivo .env, que esta excluido
+# del repositorio. El archivo .env.example documenta las variables con valores
+# ficticios.
+# =============================================================================
+
+services:
+  rabbitmq:
+    # Imagen oficial con etiqueta explicita e interfaz de administracion incluida.
+    # Nunca "latest": la version debe quedar fija y documentada en el informe.
+    image: rabbitmq:4.1-management
+
+    container_name: rabbitmq
+
+    # Hostname ESTABLE. RabbitMQ guarda sus datos en
+    #   /var/lib/rabbitmq/mnesia/rabbit@<hostname>
+    # Si el hostname cambia entre reinicios, el nodo arranca vacio y parece que
+    # se perdieron los datos. Fijarlo es lo que hace reproducible la prueba P5.
+    hostname: mesatech-rabbit
+
+    # Vuelve a levantar el contenedor si se cae o si se reinicia la EC2,
+    # pero no si fue detenido a proposito.
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+      # Usuario administrador inicial. Reemplaza el uso de guest, que ademas
+      # solo puede conectarse desde localhost.
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+      # Virtual host del proyecto, creado en el primer arranque.
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST}
+
+    ports:
+      # AMQP: lo usan ms-catalogo (publicador) y ms-solicitudes (consumidor).
+      - "5672:5672"
+      # Interfaz de administracion HTTP (sin TLS).
+      - "15672:15672"
+      #
+      # IMPORTANTE para la defensa: publicar el puerto aqui lo expone en todas
+      # las interfaces de la EC2. Quien restringe el acceso es el SECURITY GROUP
+      # de AWS: 5672 solo desde los grupos de las EC2 A y B, y 15672 solo desde
+      # la IP administrativa con mascara /32. Son dos controles distintos y los
+      # dos deben verificarse.
+
+    volumes:
+      # Volumen persistente: sobrevive a docker compose down y a recrear el
+      # contenedor. Es lo que conserva el virtual host, el exchange, la cola y
+      # los mensajes persistentes pendientes.
+      - rabbitmq_data:/var/lib/rabbitmq
+
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  rabbitmq_data:
+    name: mesatech_rabbitmq_data
