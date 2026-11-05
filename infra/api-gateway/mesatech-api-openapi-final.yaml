@@ -1,0 +1,203 @@
+openapi: "3.0.1"
+info:
+  title: mesatech-api
+  description: API de MesaTech Cloud (DSY1107 EP2 - mensajeria y persistencia independiente)
+  version: "1.0"
+x-amazon-apigateway-cors:
+  allowOrigins:
+    - "http://localhost:3000"
+  allowHeaders:
+    - authorization
+    - content-type
+  allowMethods:
+    - GET
+    - POST
+    - PUT
+    - PATCH
+    - DELETE
+    - OPTIONS
+  maxAge: 300
+  allowCredentials: false
+security:
+  - entra-id: []
+paths:
+  "/v1/me":
+    get:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/categorias-disponibles":
+    get:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/solicitudes":
+    post:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+    get:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/solicitudes/mias":
+    get:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/solicitudes/{id}":
+    get:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/solicitudes/{id}/historial":
+    get:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/solicitudes/{id}/estado":
+    patch:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/catalogo":
+    get:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/catalogo/{tipo}":
+    post:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/catalogo/{tipo}/{id}":
+    put:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+    delete:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v2/solicitudes/mias":
+    get:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://3.91.197.41:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+components:
+  securitySchemes:
+    entra-id:
+      type: oauth2
+      flows: {}
+      x-amazon-apigateway-authorizer:
+        type: jwt
+        identitySource: "$request.header.Authorization"
+        jwtConfiguration:
+          issuer: "https://login.microsoftonline.com/c4e12a21-a307-47c9-bd2f-74e437c322d9/v2.0"
+          audience:
+            - "d09bc9fb-a2f7-4ea6-b9ec-e03eafd8a486"
+

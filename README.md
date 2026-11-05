@@ -1,105 +1,234 @@
-# MesaTech Cloud — DSY1107 Desarrollo Cloud Native I · EP1
+# MesaTech Cloud — DSY1107 Desarrollo Cloud Native I
 
 Plataforma para gestionar solicitudes de soporte tecnológico.
-React + MSAL → Microsoft Entra ID → AWS API Gateway (HTTP API) → BFF Spring Security en EC2 → 2 microservicios Spring Boot → PostgreSQL en EC2.
 
-## Arquitectura implementada
+- **EP1** — React + MSAL → Microsoft Entra ID → AWS API Gateway → BFF Spring Security → 2 microservicios → PostgreSQL, todo en una EC2.
+- **EP2** — los microservicios se separan en **EC2 distintas**, cada uno con su **instancia RDS exclusiva**, y se comunican de forma asíncrona mediante **RabbitMQ** desplegado con Docker Compose en una tercera EC2.
+
+Este README documenta el estado en la EP2.
+
+---
+
+## 1. Arquitectura
 
 ```mermaid
-flowchart LR
+flowchart TB
     U[Usuario<br/>navegador] --> R[React SPA + MSAL<br/>localhost:3000]
-    R -- "1. loginRedirect (PKCE)" --> E[Microsoft Entra ID<br/>MesaTech SPA / MesaTech API]
-    E -- "2. ID token + Access Token<br/>(aud=API, scp, roles)" --> R
-    R -- "3. HTTPS + Authorization: Bearer" --> G[AWS API Gateway<br/>HTTP API · CORS · JWT Authorizer<br/>/v1 y /v2]
-    G -- "4. HTTP :8080" --> B
+    R -- "1. loginRedirect PKCE" --> E[Microsoft Entra ID]
+    E -- "2. Access Token<br/>aud · scp · roles" --> R
+    R -- "3. HTTPS Bearer" --> G[AWS API Gateway<br/>HTTP API · CORS · JWT Authorizer]
 
-    subgraph EC2 [Amazon EC2 · Amazon Linux 2023]
-        B[BFF :8080<br/>Spring Security<br/>OAuth2 Resource Server]
-        S[ms-solicitudes :8081<br/>127.0.0.1]
-        C[ms-catalogo :8082<br/>127.0.0.1]
-        DB[(PostgreSQL 15 :5432<br/>mesatech_solicitudes<br/>mesatech_catalogo)]
-        B -- "5. REST + X-User-*" --> S
-        B -- "5. REST" --> C
-        S -- JPA --> DB
-        C -- JPA --> DB
+    subgraph A [EC2 A · mesatech-ec2-catalogo]
+        B[BFF :8080<br/>OAuth2 Resource Server]
+        C[ms-catalogo :8082<br/>PUBLICADOR · solo localhost]
     end
 
-    B -. "JWKS (firma)" .-> E
-    G -. "JWKS (firma)" .-> E
+    subgraph Bm [EC2 B · mesatech-ec2-solicitudes]
+        S[ms-solicitudes :8081<br/>CONSUMIDOR]
+    end
+
+    subgraph Cm [EC2 C · mesatech-ec2-rabbitmq]
+        MQ[RabbitMQ 4.1.8<br/>Docker Compose<br/>:5672 · :15672]
+    end
+
+    DBC[(RDS Catálogo<br/>PostgreSQL :5432)]
+    DBS[(RDS Solicitudes<br/>PostgreSQL :5432)]
+
+    G -- "4. HTTP :8080" --> B
+    B -- "5a. REST localhost" --> C
+    B -- "5b. REST red privada :8081" --> S
+    C -- JPA --> DBC
+    S -- JPA --> DBS
+    C -- "6. publica categoria.creada" --> MQ
+    MQ -- "7. entrega el evento" --> S
+
+    B -. JWKS .-> E
+    G -. JWKS .-> E
 ```
 
-| Componente | Servicio | Responsabilidad |
+### Flujo de negocio
+
+1. Un **Administrador** crea una categoría desde React.
+2. `ms-catalogo` la persiste en **RDS Catálogo** y publica `categoria.creada` en `catalogo.exchange`.
+3. El exchange enruta el mensaje a `solicitudes.catalogo.queue` mediante la routing key `categoria.creada`.
+4. `ms-solicitudes` consume el evento y guarda una **copia local** en **RDS Solicitudes**.
+5. Al registrar una solicitud, `ms-solicitudes` valida la categoría **contra su copia local**. Nunca consulta la base de datos de Catálogo.
+
+El contrato completo del evento está en [`docs/CONTRATO-EVENTO.md`](docs/CONTRATO-EVENTO.md).
+
+---
+
+## 2. Inventario de recursos
+
+| Recurso | Nombre | Detalle |
 |---|---|---|
-| `frontend/` | Local (CRA) | Login/logout con Entra ID, Access Token, claims, consumo exclusivo vía API Gateway |
-| Identidad | Entra ID | App *MesaTech SPA* (cliente público) y *MesaTech API* (scopes + app roles) |
-| API Manager | API Gateway HTTP API | Rutas v1/v2, CORS, JWT Authorizer, integración HTTP al BFF |
-| `bff/` | EC2 :8080 | 2ª validación JWT (firma, issuer, audience, exp), autorización por scope + rol, orquestación. **Sin acceso a BD** |
-| `ms-solicitudes/` | EC2 :8081 (localhost) | Solicitudes, reglas de estado, historial |
-| `ms-catalogo/` | EC2 :8082 (localhost) | Categorías y prioridades |
-| Persistencia | PostgreSQL en EC2 | Una BD y un usuario por microservicio |
+| EC2 A | `mesatech-ec2-catalogo` | Ubuntu 24.04 · t3.small · BFF (8080) + ms-catalogo (8082, localhost) |
+| EC2 B | `mesatech-ec2-solicitudes` | Ubuntu 26.04 · t3.small · ms-solicitudes (8081) |
+| EC2 C | `mesatech-ec2-rabbitmq` | Ubuntu 24.04 · t3.medium · RabbitMQ en Docker (5672, 15672) |
+| RDS 1 | `mesatech-rds-catalogo` | PostgreSQL · db.t4g.micro · base `mesatech_catalogo` · sin acceso público |
+| RDS 2 | `mesatech-rds-solicitudes` | PostgreSQL · db.t4g.micro · base `mesatech_solicitudes` · sin acceso público |
+| API | `mesatech-api` | HTTP API · stage `$default` con auto-deploy · 11 rutas · JWT Authorizer |
 
-## Seguridad en dos capas
+Cada microservicio tiene su **propia instancia** de base de datos, no un esquema
+dentro de una instancia compartida.
 
-1. **API Gateway (JWT Authorizer)** rechaza con 401 cualquier petición sin token, con firma inválida, expirado, de otro issuer o con otra audience — antes de llegar a EC2.
-2. **BFF (Spring Security Resource Server)** vuelve a validar firma (JWKS de Entra ID), `iss`, `aud`, `exp/nbf` y autoriza:
+### Versiones
 
-| Operación | Scope requerido | Rol requerido |
+| Componente | Versión |
+|---|---|
+| Java | OpenJDK 17 |
+| Spring Boot | 3.3.5 |
+| PostgreSQL (RDS) | 17 |
+| RabbitMQ | 4.1.8 con plugin de administración |
+| Docker Engine | 29.9.3 |
+| Docker Compose | v5.7.0 |
+| React | 18 · MSAL Browser 3.x |
+
+> El laboratorio de la asignatura usa Spring Boot 4.1.1 con Jackson 3. Este
+> proyecto continúa sobre Spring Boot 3.3.5, donde el conversor de mensajes es
+> `Jackson2JsonMessageConverter` y `CorrelationData.Confirm` expone `isAck()`.
+> Las clases del laboratorio no compilan tal cual en esta versión.
+
+---
+
+## 3. Red y acceso
+
+| Destino | Puerto | Origen autorizado |
 |---|---|---|
-| Crear / ver propias / detalle propio / historial propio | `Solicitudes.Gestionar` | Cliente, Operador o Administrador |
-| Ver todas / cambiar estado | `Solicitudes.Gestionar` | Operador o Administrador |
-| Ver catálogo | `Catalogo.Leer` | cualquiera |
-| Crear/editar/eliminar catálogo | `Catalogo.Administrar` | Administrador |
+| EC2 A — BFF | 8080 | `0.0.0.0/0` — API Gateway no publica un rango de IP fijo |
+| EC2 B — ms-solicitudes | 8081 | security group de la EC2 A |
+| EC2 C — AMQP | 5672 | security groups de la EC2 A y de la EC2 B, por **red privada** |
+| EC2 C — panel | 15672 | IP administrativa `/32` |
+| EC2 A/B/C — SSH | 22 | rango de servicio de EC2 Instance Connect |
+| RDS Catálogo | 5432 | security group de la EC2 A |
+| RDS Solicitudes | 5432 | security group de la EC2 B |
 
-Un Cliente que pide `/v1/solicitudes/{id}` de otra persona recibe 403.
+Los orígenes se expresan como **referencias a security groups**, no como
+direcciones IP. Es lo que hace que la separación entre servicios sea una
+propiedad de la red y no una convención del código: la EC2 de Solicitudes no
+puede alcanzar la base de datos de Catálogo aunque lo intente.
 
-## Flujo de estados
+El único puerto abierto a Internet es el 8080 del BFF, y detrás hay dos capas
+de validación JWT: el authorizer de API Gateway y el resource server del BFF.
 
-`CREADA → ASIGNADA → EN_PROCESO → RESUELTA → CERRADA` · `CANCELADA` desde cualquier estado no final ·
-`RESUELTA → EN_PROCESO` (reapertura). **Solo se puede pasar a RESUELTA desde EN_PROCESO** (409 en otro caso).
-Al pasar a ASIGNADA, el operador que ejecuta la acción queda como responsable. Cada cambio queda en el historial con su comentario.
+### Acceso administrativo
 
-## API
+La red de trabajo del equipo bloquea el puerto 22 de salida, por lo que la
+administración se hace mediante **EC2 Instance Connect** desde la consola de
+AWS. Por la misma razón, los artefactos `.jar` se publican en un bucket S3
+privado y se descargan en cada instancia con una **URL prefirmada** temporal,
+en lugar de copiarlos con `scp`. El bucket no forma parte de la arquitectura de
+la solución; es solo el medio de transporte del despliegue.
 
-| Método | Ruta | Rol |
-|---|---|---|
-| POST | `/v1/solicitudes` | Cliente/Operador/Admin |
-| GET | `/v1/solicitudes/mias` | Cliente/Operador/Admin |
-| GET | `/v2/solicitudes/mias` | Cliente/Operador/Admin (contrato extendido) |
-| GET | `/v1/solicitudes?estado=&asignadasAMi=` | Operador/Admin |
-| GET | `/v1/solicitudes/{id}` · `/v1/solicitudes/{id}/historial` | Dueño u Operador/Admin |
-| PATCH | `/v1/solicitudes/{id}/estado` `{estado, comentario}` | Operador/Admin |
-| GET | `/v1/catalogo` | Todos |
-| POST · PUT · DELETE | `/v1/catalogo/{categorias\|prioridades}[/{id}]` | Administrador |
-| GET | `/v1/me` | Autenticado (claims vistos por el BFF) |
+---
 
-Diferencias v1/v2 y justificación: ver [docs/GUIA-CONFIGURACION.md §3.6](docs/GUIA-CONFIGURACION.md).
-
-## Estructura
+## 4. Estructura del repositorio
 
 ```
-mesatech-cloud/
-├── frontend/            React (CRA) + @azure/msal-browser + @azure/msal-react
-├── bff/                 Spring Boot 3.3 · Security · OAuth2 Resource Server
-├── ms-solicitudes/      Spring Boot 3.3 · JPA · PostgreSQL
-├── ms-catalogo/         Spring Boot 3.3 · JPA · PostgreSQL
-├── infra/
-│   ├── deploy.ps1       Compila y sube los .jar a EC2 (Windows)
-│   ├── ec2/             setup-ec2.sh, init-db.sql, restart.sh, servicios systemd
-│   └── pruebas/         pruebas-api.ps1 (pruebas mínimas contra API Gateway)
-└── docs/GUIA-CONFIGURACION.md   Paso a paso Entra ID, EC2, API Gateway, pruebas
+frontend/              React + MSAL
+bff/                   BFF · Spring Security Resource Server
+ms-catalogo/           PUBLICADOR · RDS Catálogo
+ms-solicitudes/        CONSUMIDOR · RDS Solicitudes
+infra/
+  rabbitmq/            compose.yaml · .env.example · README del broker
+  ec2-catalogo/        unidades systemd · plantillas .env
+  ec2-solicitudes/     unidades systemd · plantillas .env
+  api-gateway/         OpenAPI parametrizado · generar-openapi.ps1
+docs/
+  CONTRATO-EVENTO.md   contrato del evento categoria.creada
+  sql/                 esquema de las dos bases
+  evidencias-ep2/      capturas organizadas por criterio
 ```
 
-## Inicio rápido
+---
 
-1. Configurar Entra ID (guía §1).
-2. Crear EC2 y desplegar: `.\infra\deploy.ps1 -Ec2Host <IP> -KeyFile <pem> -Setup` y seguir las instrucciones (guía §2).
-3. Crear el HTTP API en API Gateway (guía §3).
-4. Frontend: `cd frontend && copy .env.example .env && npm install && npm start`.
-5. Pruebas: pestaña *Token y pruebas* y `infra/pruebas/pruebas-api.ps1` (guía §5).
+## 5. Credenciales
 
-Requisitos locales: JDK 17, Maven 3.9+, Node 18+.
+**Ningún valor real está en el repositorio.** Las plantillas con valores
+ficticios son:
 
-## Secretos
+| Plantilla | Destino en el servidor |
+|---|---|
+| `infra/rabbitmq/.env.example` | `~/mesatech-rabbitmq/.env` en la EC2 C |
+| `infra/ec2-catalogo/ms-catalogo.env.example` | `/etc/mesatech/ms-catalogo.env` |
+| `infra/ec2-catalogo/bff.env.example` | `/etc/mesatech/bff.env` |
+| `infra/ec2-solicitudes/ms-solicitudes.env.example` | `/etc/mesatech/ms-solicitudes.env` |
+| `frontend/.env.example` | `frontend/.env` |
 
-No hay secretos en el repositorio: la SPA es cliente público (PKCE), los IDs de Entra van en `.env` (ignorado por git)
-y las credenciales de BD viven solo en `/etc/mesatech/*.env` dentro de la EC2 (permisos 640).
+Los archivos reales en las EC2 tienen permisos `640` y dueño `root:mesatech`:
+el servicio los lee porque corre como ese usuario, ningún otro usuario puede.
+
+El `.gitignore` excluye `.env`, `*.env`, `*.pem` y `*.ppk`, con la excepción
+`!*.env.example`.
+
+---
+
+## 6. Despliegue
+
+### Broker (EC2 C)
+
+Ver [`infra/rabbitmq/README-rabbitmq.md`](infra/rabbitmq/README-rabbitmq.md):
+instalación de Docker desde cero, `docker compose up -d`, y creación del
+virtual host, los dos usuarios de aplicación, el exchange, la cola y el binding.
+
+### Microservicios (EC2 A y B)
+
+```bash
+# 1. Preparar la máquina
+sudo bash infra/ec2-catalogo/preparar-maquina.sh      # o ec2-solicitudes
+
+# 2. Crear /etc/mesatech/*.env a partir de las plantillas (chmod 640)
+# 3. Dejar los .jar en /opt/mesatech/
+# 4. Arrancar
+sudo systemctl enable --now mesatech-ms-catalogo mesatech-bff
+```
+
+### API Gateway
+
+```powershell
+cd infra/api-gateway
+.\generar-openapi.ps1 -BffIp <IP-PUBLICA-DEL-BFF>
+# Importar mesatech-api-openapi-final.yaml en la consola de API Gateway
+```
+
+---
+
+## 7. Pruebas
+
+| # | Prueba | Resultado |
+|---|---|---|
+| P1 | Separación real: EC2 y RDS distintas, cada proceso con su conexión | OK |
+| P2 | Flujo completo: crear categoría → publicar → consumir → persistir | OK |
+| P3 | Consumidor detenido: el mensaje queda `Ready` en la cola, sin copia local | OK |
+| P4 | Consumo diferido: al iniciar, procesa el pendiente y la cola queda vacía | OK |
+| P5 | Reinicio del broker conservando volumen: sobreviven vhost, cola y mensajes | OK |
+| P6 | Reinicio de aplicaciones: no se pierden datos en ninguna RDS | OK |
+| P7 | Fallo de publicación: respuesta 502 controlada, el registro queda guardado | OK |
+| P8 | Continuidad EP1: login, 401, 403 por rol, 409 de la regla de estados, v1 y v2 | OK |
+
+Pruebas automatizadas: `mvn test` en los tres proyectos.
+
+Evidencias en [`docs/evidencias-ep2/`](docs/evidencias-ep2/), indexadas por
+criterio en [`docs/evidencias-ep2/INDICE.md`](docs/evidencias-ep2/INDICE.md).
+
+---
+
+## 8. Fuera de alcance
+
+Por indicación de la evaluación: Amazon MQ, Kubernetes, ECS, EKS, Lambda,
+infraestructura como código, CI/CD, alta disponibilidad, observabilidad
+avanzada, patrón outbox, transacciones distribuidas, idempotencia completa,
+dead letter queue y reintentos avanzados.
+
+## 9. Mejoras futuras
+
+- Publicar el frontend con HTTPS y dominio propio.
+- VPC Link y subredes privadas, para no exponer el 8080 directamente a Internet.
+- Dead letter queue y patrón outbox para garantizar la entrega ante fallos.
+- Eventos de actualización y baja de categorías, no solo de creación.
+- CI/CD que compile y despliegue los artefactos sin intervención manual.
+
+---
+
+**Integrantes:** Matías Fabián Tudela Bongiorno · Eduardo Lecayerot Campos Sánchez
+**Sección:** 003V · **Docente:** Paulo Andrés Berríos Díaz
