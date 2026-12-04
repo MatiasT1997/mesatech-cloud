@@ -56,22 +56,25 @@ public class KafkaConsumoConfig implements KafkaListenerConfigurer {
     private int concurrencia;
 
     private final LogOperativo logOp;
-    private final LocalValidatorFactoryBean validador;
 
-    public KafkaConsumoConfig(LogOperativo logOp, LocalValidatorFactoryBean validador) {
+    /**
+     * Validador propio del contenedor de listeners.
+     *
+     * Se construye aqui y NO se expone como @Bean: declararlo como bean en esta
+     * misma clase crea un ciclo, porque la clase tendria que inyectarse a si
+     * misma para configurarlo. Solo lo usa el registrar de @KafkaListener.
+     */
+    private final LocalValidatorFactoryBean validador = new LocalValidatorFactoryBean();
+
+    public KafkaConsumoConfig(LogOperativo logOp) {
         this.logOp = logOp;
-        this.validador = validador;
     }
 
     /** Activa @Valid sobre el DTO tipado que recibe el listener. */
     @Override
     public void configureKafkaListeners(KafkaListenerEndpointRegistrar registrar) {
-        registrar.setValidator(this.validador);
-    }
-
-    @Bean
-    public LocalValidatorFactoryBean validadorDeEventos() {
-        return new LocalValidatorFactoryBean();
+        validador.afterPropertiesSet();
+        registrar.setValidator(validador);
     }
 
     @Bean
