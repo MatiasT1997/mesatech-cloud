@@ -25,7 +25,8 @@ import org.springframework.kafka.support.converter.StringJsonMessageConverter;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.messaging.converter.MessageConversionException;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
-import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.messaging.handler.annotation.support.MethodArgumentNotValidException;
+import org.springframework.validation.BindingResult;
 import org.springframework.util.backoff.FixedBackOff;
 
 import java.util.HashMap;
@@ -136,17 +137,32 @@ public class KafkaConsumoConfig implements KafkaListenerConfigurer {
         return manejador;
     }
 
-    /** Extrae el campo y el motivo para que produccion pueda diagnosticar. */
+    /**
+     * Extrae el campo y el motivo para que produccion pueda diagnosticar.
+     *
+     * OJO con la clase: la validacion de un @Payload lanza la
+     * MethodArgumentNotValidException de org.springframework.messaging, NO la
+     * de org.springframework.web.bind. Son clases distintas con el mismo
+     * nombre simple, y confundirlas deja el campo sin identificar.
+     */
     private void registrarRechazo(ConsumerRecord<?, ?> r, Exception ex) {
         String campo = "(no determinado)";
-        String motivo = ex.getMessage();
+        String motivo = "no se pudo procesar el mensaje";
 
         Throwable causa = ex;
         while (causa != null) {
-            if (causa instanceof MethodArgumentNotValidException manv
-                    && manv.getBindingResult().getFieldError() != null) {
-                campo = manv.getBindingResult().getFieldError().getField();
-                motivo = manv.getBindingResult().getFieldError().getDefaultMessage();
+            if (causa instanceof MethodArgumentNotValidException manv) {
+                BindingResult br = manv.getBindingResult();
+                if (br != null && br.getFieldError() != null) {
+                    campo = br.getFieldError().getField();
+                    motivo = br.getFieldError().getDefaultMessage();
+                    if (br.getFieldErrorCount() > 1) {
+                        motivo = motivo + " (y " + (br.getFieldErrorCount() - 1) + " campo(s) mas)";
+                    }
+                } else {
+                    campo = "(payload)";
+                    motivo = "el evento no cumple el contrato";
+                }
                 break;
             }
             if (causa instanceof MessageConversionException) {

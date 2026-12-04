@@ -1,7 +1,7 @@
 {
   "eventId": "7f3a1c20-5b84-4d6e-9a11-2c8f0e4b7d32",
   "tipoEvento": "solicitud.creada",
-  "ocurridoEn": "2026-12-05T14:22:11.004Z",
+  "ocurridoEn": "2026-12-03T14:22:11.004Z",
   "origen": "ms-solicitudes",
   "solicitudId": 101,
   "titulo": "Nivel de prioridad fuera del rango permitido",
