@@ -1,0 +1,11 @@
+{
+  "eventId": "9b61d4f8-3e27-4a55-8c0d-1f7a2b6e9c44",
+  "tipoEvento": "solicitud.estado-cambiado",
+  "ocurridoEn": "2026-12-05T14:31:02.117Z",
+  "origen": "ms-solicitudes",
+  "solicitudId": 101,
+  "estadoAnterior": "EN_PROCESO",
+  "estadoNuevo": "RESUELTA",
+  "comentario": "Se reemplazo el cable de alimentacion",
+  "usuarioId": "f4dcd7b3-80a8-4725-8225-18eb94c8c0b4"
+}

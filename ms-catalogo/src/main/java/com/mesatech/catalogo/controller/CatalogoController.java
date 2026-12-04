@@ -1,8 +1,9 @@
 package com.mesatech.catalogo.controller;
 
+import com.mesatech.catalogo.kafka.PrioridadEventoProducer;
 import com.mesatech.catalogo.model.Categoria;
-import com.mesatech.catalogo.publisher.CategoriaPublisher;
 import com.mesatech.catalogo.model.Prioridad;
+import com.mesatech.catalogo.publisher.CategoriaPublisher;
 import com.mesatech.catalogo.repository.CategoriaRepository;
 import com.mesatech.catalogo.repository.PrioridadRepository;
 import jakarta.validation.Valid;
@@ -15,7 +16,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -31,12 +31,15 @@ public class CatalogoController {
     private final CategoriaRepository categorias;
     private final PrioridadRepository prioridades;
     private final CategoriaPublisher publicador;
+    private final PrioridadEventoProducer eventosPrioridad;
 
     public CatalogoController(CategoriaRepository categorias, PrioridadRepository prioridades,
-                              CategoriaPublisher publicador) {
+                              CategoriaPublisher publicador,
+                              PrioridadEventoProducer eventosPrioridad) {
         this.categorias = categorias;
         this.prioridades = prioridades;
         this.publicador = publicador;
+        this.eventosPrioridad = eventosPrioridad;
     }
 
     @GetMapping
@@ -46,7 +49,7 @@ public class CatalogoController {
                 "prioridades", prioridades.findAll(Sort.by("nivel")));
     }
 
-    // ---------- Categorias ----------
+    // ---------- Categorias (flujo RabbitMQ de la EP2, intacto) ----------
 
     @GetMapping("/categorias/{id}")
     public Categoria categoria(@PathVariable Long id) {
@@ -56,11 +59,6 @@ public class CatalogoController {
     /**
      * EP2: persistir en RDS Catalogo y PUBLICAR el evento son dos operaciones
      * distintas. La transaccion de base de datos no cubre al broker.
-     *
-     * Si la escritura funciona y la publicacion no se confirma, la categoria
-     * QUEDA guardada y la copia local en Solicitudes no existira. Por eso se
-     * responde 502 con un mensaje explicito, en lugar de fingir un rollback
-     * que no ocurrio.
      */
     @PostMapping("/categorias")
     public ResponseEntity<Categoria> crearCategoria(@Valid @RequestBody Categoria body) {
@@ -82,7 +80,6 @@ public class CatalogoController {
                     + "Solicitudes puede no existir todavia.", e);
         }
 
-        // Trazabilidad peticion HTTP -> categoriaId -> eventId (exigido en las evidencias)
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header("X-Event-Id", eventId)
                 .body(guardada);
@@ -103,7 +100,7 @@ public class CatalogoController {
         categorias.delete(categoria(id));
     }
 
-    // ---------- Prioridades ----------
+    // ---------- Prioridades (flujo Kafka de la EP3) ----------
 
     @GetMapping("/prioridades/{id}")
     public Prioridad prioridad(@PathVariable Long id) {
@@ -120,13 +117,48 @@ public class CatalogoController {
         return prioridades.save(body);
     }
 
+    /**
+     * EP3: el cambio de nombre de una prioridad es la operacion de negocio que
+     * ORIGINA el evento prioridad.renombrada. Se publica despues de guardar, no
+     * dentro de la escritura: si el broker no confirma, el cambio ya quedo
+     * persistido y se informa con un 502 explicito, igual que con las
+     * categorias en la EP2.
+     *
+     * Solo se publica cuando el nombre efectivamente cambio. Si cambia unicamente
+     * el nivel o el SLA, no hay renombre que reportar.
+     */
     @PutMapping("/prioridades/{id}")
-    public Prioridad actualizarPrioridad(@PathVariable Long id, @Valid @RequestBody Prioridad body) {
+    public ResponseEntity<Prioridad> actualizarPrioridad(
+            @PathVariable Long id,
+            @Valid @RequestBody Prioridad body,
+            @RequestHeader(value = "X-Usuario-Id", required = false) String usuarioId) {
+
         Prioridad actual = prioridad(id);
+        String nombreAnterior = actual.getNombre();
+
         actual.setNombre(body.getNombre());
         actual.setNivel(body.getNivel());
         actual.setSlaHoras(body.getSlaHoras());
-        return prioridades.save(actual);
+        Prioridad guardada = prioridades.save(actual);
+
+        boolean huboRenombre = !nombreAnterior.equals(guardada.getNombre());
+        if (!huboRenombre) {
+            return ResponseEntity.ok(guardada);
+        }
+
+        String eventId;
+        try {
+            eventId = eventosPrioridad.publicarRenombre(guardada, nombreAnterior, usuarioId);
+        } catch (RuntimeException e) {
+            log.error("Prioridad {} renombrada en RDS pero sin confirmacion de Kafka", id, e);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "La prioridad " + id + " quedo renombrada en RDS Catalogo, pero su evento no "
+                    + "pudo confirmarse en Kafka. El seguimiento del cambio puede no existir todavia.", e);
+        }
+
+        return ResponseEntity.ok()
+                .header("X-Event-Id", eventId)
+                .body(guardada);
     }
 
     @DeleteMapping("/prioridades/{id}")

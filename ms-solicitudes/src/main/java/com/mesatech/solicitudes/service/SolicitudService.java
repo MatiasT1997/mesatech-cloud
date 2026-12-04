@@ -8,6 +8,9 @@ import com.mesatech.solicitudes.model.HistorialEstado;
 import com.mesatech.solicitudes.model.Solicitud;
 import com.mesatech.solicitudes.repository.HistorialRepository;
 import com.mesatech.solicitudes.repository.SolicitudRepository;
+import com.mesatech.solicitudes.service.eventos.EventosInternos.EstadoCambiado;
+import com.mesatech.solicitudes.service.eventos.EventosInternos.SolicitudCreada;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,12 +27,15 @@ public class SolicitudService {
     private final SolicitudRepository solicitudes;
     private final HistorialRepository historial;
     private final CategoriaLocalService categoriasLocales;
+    private final ApplicationEventPublisher eventos;
 
     public SolicitudService(SolicitudRepository solicitudes, HistorialRepository historial,
-                            CategoriaLocalService categoriasLocales) {
+                            CategoriaLocalService categoriasLocales,
+                            ApplicationEventPublisher eventos) {
         this.solicitudes = solicitudes;
         this.historial = historial;
         this.categoriasLocales = categoriasLocales;
+        this.eventos = eventos;
     }
 
     @Transactional
@@ -56,6 +62,10 @@ public class SolicitudService {
         Solicitud guardada = solicitudes.save(s);
         historial.save(new HistorialEstado(guardada, null, EstadoSolicitud.CREADA,
                 "Solicitud creada", usuario.id(), usuario.nombre()));
+
+        // EP3: la operacion de negocio origina el evento. Se publica DESPUES del
+        // commit (ver PublicadorTrasCommit), nunca dentro de la transaccion.
+        eventos.publishEvent(new SolicitudCreada(guardada));
         return guardada;
     }
 
@@ -97,7 +107,6 @@ public class SolicitudService {
                     detalle + " (" + actual + " -> " + destino + "). Permitidos: " + actual.siguientesPermitidos());
         }
 
-        // Al asignar, el operador que ejecuta la accion queda como responsable
         if (destino == EstadoSolicitud.ASIGNADA) {
             s.setOperadorId(usuario.id());
             s.setOperadorNombre(usuario.nombre());
@@ -107,6 +116,10 @@ public class SolicitudService {
         Solicitud guardada = solicitudes.save(s);
         historial.save(new HistorialEstado(guardada, actual, destino,
                 req.comentario(), usuario.id(), usuario.nombre()));
+
+        // EP3: el cambio de estado valido origina su evento, tras el commit.
+        eventos.publishEvent(new EstadoCambiado(guardada, actual.name(),
+                                                req.comentario(), usuario.id()));
         return guardada;
     }
 }

@@ -1,0 +1,11 @@
+{
+  "eventId": "2d58e0a9-7c13-4b86-9f42-0a5c3e81b7d6",
+  "tipoEvento": "prioridad.renombrada",
+  "ocurridoEn": "2026-12-05T14:45:20.663Z",
+  "origen": "ms-catalogo",
+  "prioridadId": 2,
+  "nombreAnterior": "Alta",
+  "nombreNuevo": "  ALTA ",
+  "nivel": 2,
+  "usuarioId": "34c8e375-d056-4311-ae15-c1eec4473b2b"
+}

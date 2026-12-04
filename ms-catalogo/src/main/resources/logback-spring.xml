@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Log operativo en JSON Lines.
+
+  El logger OPERACION escribe el mensaje CRUDO, una linea JSON por registro,
+  en el archivo que pide la evaluacion. El resto de los logs sigue saliendo
+  por la consola con el formato normal de Spring Boot, que systemd recoge
+  en el journal.
+-->
+<configuration>
+
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <springProperty scope="context" name="RUTA_OPERACION" source="app.log.operacion"
+                    defaultValue="/var/log/mesatech/operacion.jsonl"/>
+
+    <appender name="OPERACION_ARCHIVO" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${RUTA_OPERACION}</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${RUTA_OPERACION}.%d{yyyy-MM-dd}.%i.gz</fileNamePattern>
+            <maxFileSize>20MB</maxFileSize>
+            <maxHistory>7</maxHistory>
+        </rollingPolicy>
+        <encoder>
+            <pattern>%msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <logger name="OPERACION" level="INFO" additivity="false">
+        <appender-ref ref="OPERACION_ARCHIVO"/>
+        <appender-ref ref="CONSOLE"/>
+    </logger>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

@@ -1,0 +1,13 @@
+{
+  "eventId": "7f3a1c20-5b84-4d6e-9a11-2c8f0e4b7d31",
+  "tipoEvento": "solicitud.creada",
+  "ocurridoEn": "2026-12-05T14:22:10.482Z",
+  "origen": "ms-solicitudes",
+  "solicitudId": 101,
+  "titulo": "No enciende la impresora de recepcion",
+  "categoriaId": 1,
+  "prioridadId": 2,
+  "prioridadNombre": "Alta",
+  "prioridadNivel": 2,
+  "solicitanteId": "c3c2a06a-96b4-49d0-9e46-713bb3cb52cf"
+}
