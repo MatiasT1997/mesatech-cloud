@@ -1,234 +1,305 @@
 # MesaTech Cloud — DSY1107 Desarrollo Cloud Native I
 
-Plataforma para gestionar solicitudes de soporte tecnológico.
+Mesa de ayuda con autenticación corporativa, microservicios desacoplados y
+seguimiento operativo por eventos.
 
-- **EP1** — React + MSAL → Microsoft Entra ID → AWS API Gateway → BFF Spring Security → 2 microservicios → PostgreSQL, todo en una EC2.
-- **EP2** — los microservicios se separan en **EC2 distintas**, cada uno con su **instancia RDS exclusiva**, y se comunican de forma asíncrona mediante **RabbitMQ** desplegado con Docker Compose en una tercera EC2.
+**Matías Fabián Tudela Bongiorno · Eduardo Lecayerot Campos Sánchez** — Sección 003V
+Docente: Paulo Andrés Berríos Díaz
 
-Este README documenta el estado en la EP2.
+| Entrega | Qué agregó |
+|---|---|
+| EP1 | React + MSAL, Entra ID, API Gateway con JWT Authorizer, BFF y dos microservicios en una EC2 |
+| EP2 | Separación en EC2 distintas, un RDS por microservicio, RabbitMQ como broker de categorías |
+| **EP3** | **Apache Kafka: tres tópicos de negocio con tres particiones, DTOs validados, reglas de negocio persistidas y log operativo** |
 
 ---
 
 ## 1. Arquitectura
 
-```mermaid
-flowchart TB
-    U[Usuario<br/>navegador] --> R[React SPA + MSAL<br/>localhost:3000]
-    R -- "1. loginRedirect PKCE" --> E[Microsoft Entra ID]
-    E -- "2. Access Token<br/>aud · scp · roles" --> R
-    R -- "3. HTTPS Bearer" --> G[AWS API Gateway<br/>HTTP API · CORS · JWT Authorizer]
+Seis instancias EC2, dos RDS PostgreSQL independientes y dos brokers.
 
-    subgraph A [EC2 A · mesatech-ec2-catalogo]
-        B[BFF :8080<br/>OAuth2 Resource Server]
-        C[ms-catalogo :8082<br/>PUBLICADOR · solo localhost]
-    end
-
-    subgraph Bm [EC2 B · mesatech-ec2-solicitudes]
-        S[ms-solicitudes :8081<br/>CONSUMIDOR]
-    end
-
-    subgraph Cm [EC2 C · mesatech-ec2-rabbitmq]
-        MQ[RabbitMQ 4.1.8<br/>Docker Compose<br/>:5672 · :15672]
-    end
-
-    DBC[(RDS Catálogo<br/>PostgreSQL :5432)]
-    DBS[(RDS Solicitudes<br/>PostgreSQL :5432)]
-
-    G -- "4. HTTP :8080" --> B
-    B -- "5a. REST localhost" --> C
-    B -- "5b. REST red privada :8081" --> S
-    C -- JPA --> DBC
-    S -- JPA --> DBS
-    C -- "6. publica categoria.creada" --> MQ
-    MQ -- "7. entrega el evento" --> S
-
-    B -. JWKS .-> E
-    G -. JWKS .-> E
+```
+                      Navegador
+                   React + MSAL  ── login PKCE ──►  Microsoft Entra ID
+                          │
+                          │ Bearer
+                          ▼
+                 AWS API Gateway (HTTP API)
+                 JWT Authorizer · rutas v1 y v2
+                          │ 8080
+                          ▼
+                    ┌───────────┐
+                    │ EC2 BFF   │  valida el token, autoriza, orquesta
+                    └─────┬─────┘  no tiene base de datos
+              8082 ┌──────┴──────┐ 8081
+                   ▼             ▼
+         ┌──────────────┐  ┌──────────────────┐
+         │ ms-catalogo  │  │ ms-solicitudes   │
+         └──┬────────┬──┘  └───┬───────────┬──┘
+            │ 5432   │ 9092    │ 9092      │ 5432
+            ▼        │         │           ▼
+     RDS Catálogo    │         │    RDS Solicitudes
+                     ▼         ▼
+                   ┌──────────────┐        ┌───────────────┐
+                   │ EC2 Kafka    │        │ EC2 RabbitMQ  │
+                   │ 3 tópicos ×  │        │ categorías    │
+                   │ 3 particiones│        │ (EP2)         │
+                   └──────────────┘        └───────────────┘
 ```
 
-### Flujo de negocio
+Los dos brokers conviven a propósito: RabbitMQ sigue replicando el catálogo de
+categorías como en la EP2, y Kafka transporta el seguimiento operativo de la EP3.
 
-1. Un **Administrador** crea una categoría desde React.
-2. `ms-catalogo` la persiste en **RDS Catálogo** y publica `categoria.creada` en `catalogo.exchange`.
-3. El exchange enruta el mensaje a `solicitudes.catalogo.queue` mediante la routing key `categoria.creada`.
-4. `ms-solicitudes` consume el evento y guarda una **copia local** en **RDS Solicitudes**.
-5. Al registrar una solicitud, `ms-solicitudes` valida la categoría **contra su copia local**. Nunca consulta la base de datos de Catálogo.
+### Flujo de una creación de solicitud
 
-El contrato completo del evento está en [`docs/CONTRATO-EVENTO.md`](docs/CONTRATO-EVENTO.md).
+1. El cliente autentica en React con Authorization Code y PKCE.
+2. API Gateway valida el token antes de reenviar nada.
+3. El BFF vuelve a validar contra el JWKS de Entra ID y comprueba scope y rol.
+4. `ms-solicitudes` valida la categoría contra su **copia local** —nunca consulta
+   el RDS de catálogo— y persiste la solicitud.
+5. Tras confirmar la transacción, publica `solicitud.creada` en Kafka.
+6. Su propio consumidor aplica la regla de atención preferente y escribe el
+   resultado en RDS Solicitudes.
 
 ---
 
-## 2. Inventario de recursos
+## 2. Mensajería Kafka (EP3)
 
-| Recurso | Nombre | Detalle |
+Cuatro tópicos, **tres particiones cada uno**, factor de replicación 1.
+
+| Tópico | Productor | Grupo consumidor | Key | Escribe en |
+|---|---|---|---|---|
+| `mesatech.solicitudes.creadas` | ms-solicitudes | `ms-solicitudes-creadas` | `solicitudId` | RDS Solicitudes |
+| `mesatech.solicitudes.estado` | ms-solicitudes | `ms-solicitudes-estado` | `solicitudId` | RDS Solicitudes |
+| `mesatech.catalogo.prioridad` | ms-catalogo | `ms-catalogo-prioridad` | `prioridadId` | RDS Catálogo |
+| `mesatech.eventos.rechazados` | ambos (rechazos) | — | la del evento original | — |
+
+**Por qué esa key.** Kafka asigna partición por `hash(key)`. Con el id de la
+entidad como key, todos los eventos de la misma solicitud caen en la misma
+partición y conservan el orden, que es lo que permite ver dos cambios de estado
+sucesivos con offsets crecientes. Sin key el reparto sería round robin y una
+solicitud podría registrarse como resuelta antes de registrarse como en proceso.
+
+### Las tres reglas de negocio
+
+| Regla | Dónde vive | Resultado A | Resultado B |
+|---|---|---|---|
+| Atención preferente | ms-solicitudes | `prioridadNivel ≤ 2` → `ATENCION_PREFERENTE` | `ATENCION_NORMAL` |
+| Salida de atención | ms-solicitudes | `RESUELTA` o `CERRADA` → `SALIO_DE_ATENCION` | `CONTINUA_EN_SEGUIMIENTO` |
+| Corrección de formato | ms-catalogo | solo mayúsculas o espacios → `CORRECCION_FORMATO` | `REQUIERE_REVISION` |
+
+El contrato completo de los eventos está en
+[`docs/CONTRATO-EVENTOS-KAFKA.md`](docs/CONTRATO-EVENTOS-KAFKA.md).
+
+### Validación y rechazo
+
+El listener recibe el **DTO tipado** y lo valida con `@Valid` **antes** de
+aplicar la regla. Un evento que infringe el contrato no produce escritura de
+negocio: se registra el campo y el motivo en el log y el mensaje se reenvía a
+`mesatech.eventos.rechazados` conservando su key.
+
+Dos clases de fallo tratadas distinto, a propósito:
+
+- **Dato inválido** — no se reintenta nunca. Reintentar un payload inválido no
+  lo mejora, solo genera un bucle.
+- **Fallo transitorio** — reintento acotado: dos intentos separados por dos
+  segundos.
+
+Los seis archivos JSON de prueba están en [`docs/eventos/`](docs/eventos/), con
+un válido y un inválido por tópico. Cada inválido viola **un tipo distinto** de
+restricción: rango de negocio, dominio del campo y obligatoriedad.
+
+---
+
+## 3. Inventario de recursos
+
+| Rol | Instancia | Tipo | Escucha |
+|---|---|---|---|
+| Frontend | `mesatech-ec2-react` | t3.small | 443 |
+| BFF | `mesatech-ec2-bff` | t3.small | 8080 |
+| Catálogo | `mesatech-ec2-catalogo` | t3.small | 8082 |
+| Solicitudes | `mesatech-ec2-solicitudes` | t3.small | 8081 |
+| RabbitMQ | `mesatech-ec2-rabbitmq` | t3.small | 5672 · 15672 |
+| Kafka | `mesatech-ec2-kafka` | t3.medium | 9092 · 8080 |
+
+| Base de datos | Propietario | Usuario |
 |---|---|---|
-| EC2 A | `mesatech-ec2-catalogo` | Ubuntu 24.04 · t3.small · BFF (8080) + ms-catalogo (8082, localhost) |
-| EC2 B | `mesatech-ec2-solicitudes` | Ubuntu 26.04 · t3.small · ms-solicitudes (8081) |
-| EC2 C | `mesatech-ec2-rabbitmq` | Ubuntu 24.04 · t3.medium · RabbitMQ en Docker (5672, 15672) |
-| RDS 1 | `mesatech-rds-catalogo` | PostgreSQL · db.t4g.micro · base `mesatech_catalogo` · sin acceso público |
-| RDS 2 | `mesatech-rds-solicitudes` | PostgreSQL · db.t4g.micro · base `mesatech_solicitudes` · sin acceso público |
-| API | `mesatech-api` | HTTP API · stage `$default` con auto-deploy · 11 rutas · JWT Authorizer |
+| `mesatech_catalogo` | ms-catalogo | `catalogo_admin` |
+| `mesatech_solicitudes` | ms-solicitudes | `solicitudes_adm` |
 
-Cada microservicio tiene su **propia instancia** de base de datos, no un esquema
-dentro de una instancia compartida.
+Ambas PostgreSQL en `db.t4g.micro`, 20 GiB gp2, **sin acceso público**.
 
 ### Versiones
 
-| Componente | Versión |
-|---|---|
-| Java | OpenJDK 17 |
-| Spring Boot | 3.3.5 |
-| PostgreSQL (RDS) | 17 |
-| RabbitMQ | 4.1.8 con plugin de administración |
-| Docker Engine | 29.9.3 |
-| Docker Compose | v5.7.0 |
-| React | 18 · MSAL Browser 3.x |
+Ubuntu 24.04 LTS · Java 17 · Spring Boot 3.3.5 · Spring Kafka
+Confluent Platform 7.9.0 (Kafka + ZooKeeper) · Kafka UI 0.7.2
+RabbitMQ 4.1.8 · Docker 29.10.1 · Docker Compose v5.8.1 · React 18 con MSAL
 
-> El laboratorio de la asignatura usa Spring Boot 4.1.1 con Jackson 3. Este
-> proyecto continúa sobre Spring Boot 3.3.5, donde el conversor de mensajes es
-> `Jackson2JsonMessageConverter` y `CorrelationData.Confirm` expone `isAck()`.
-> Las clases del laboratorio no compilan tal cual en esta versión.
+> El material de la asignatura usa Spring Boot 4 con `spring-boot-starter-kafka`.
+> Este proyecto está en Spring Boot 3.3.5, donde esa dependencia se llama
+> `spring-kafka`. No son intercambiables.
 
 ---
 
-## 3. Red y acceso
+## 4. Red y acceso
 
-| Destino | Puerto | Origen autorizado |
-|---|---|---|
-| EC2 A — BFF | 8080 | `0.0.0.0/0` — API Gateway no publica un rango de IP fijo |
-| EC2 B — ms-solicitudes | 8081 | security group de la EC2 A |
-| EC2 C — AMQP | 5672 | security groups de la EC2 A y de la EC2 B, por **red privada** |
-| EC2 C — panel | 15672 | IP administrativa `/32` |
-| EC2 A/B/C — SSH | 22 | rango de servicio de EC2 Instance Connect |
-| RDS Catálogo | 5432 | security group de la EC2 A |
-| RDS Solicitudes | 5432 | security group de la EC2 B |
+Los orígenes autorizados son **referencias a security groups**, no direcciones IP.
+Eso convierte la separación entre servicios en una propiedad verificable de la red.
 
-Los orígenes se expresan como **referencias a security groups**, no como
-direcciones IP. Es lo que hace que la separación entre servicios sea una
-propiedad de la red y no una convención del código: la EC2 de Solicitudes no
-puede alcanzar la base de datos de Catálogo aunque lo intente.
+| Destino | Puerto | Origen autorizado | Por qué |
+|---|---|---|---|
+| React | 443 | `0.0.0.0/0` | Frontend público |
+| BFF | 8080 | `0.0.0.0/0` | API Gateway no publica un rango de IP fijo |
+| ms-catalogo | 8082 | SG del BFF | API interna, solo la consume el BFF |
+| ms-solicitudes | 8081 | SG del BFF | API interna, solo la consume el BFF |
+| Kafka | 9092 | SG de catálogo y solicitudes | Solo los microservicios producen y consumen |
+| Kafka UI | 8080 | IP administrativa `/32` | Administración, no tráfico de aplicación |
+| RabbitMQ AMQP | 5672 | SG de catálogo y solicitudes | Tráfico de mensajería por red privada |
+| Panel RabbitMQ | 15672 | IP administrativa `/32` | Administración |
+| Cada RDS | 5432 | SG de su microservicio | Solo su propietario |
 
-El único puerto abierto a Internet es el 8080 del BFF, y detrás hay dos capas
-de validación JWT: el authorizer de API Gateway y el resource server del BFF.
-
-### Acceso administrativo
-
-La red de trabajo del equipo bloquea el puerto 22 de salida, por lo que la
-administración se hace mediante **EC2 Instance Connect** desde la consola de
-AWS. Por la misma razón, los artefactos `.jar` se publican en un bucket S3
-privado y se descargan en cada instancia con una **URL prefirmada** temporal,
-en lugar de copiarlos con `scp`. El bucket no forma parte de la arquitectura de
-la solución; es solo el medio de transporte del despliegue.
-
----
-
-## 4. Estructura del repositorio
-
-```
-frontend/              React + MSAL
-bff/                   BFF · Spring Security Resource Server
-ms-catalogo/           PUBLICADOR · RDS Catálogo
-ms-solicitudes/        CONSUMIDOR · RDS Solicitudes
-infra/
-  rabbitmq/            compose.yaml · .env.example · README del broker
-  ec2-catalogo/        unidades systemd · plantillas .env
-  ec2-solicitudes/     unidades systemd · plantillas .env
-  api-gateway/         OpenAPI parametrizado · generar-openapi.ps1
-docs/
-  CONTRATO-EVENTO.md   contrato del evento categoria.creada
-  sql/                 esquema de las dos bases
-  evidencias-ep2/      capturas organizadas por criterio
-```
+El `advertised listener` externo de Kafka es la **IP privada** de su instancia:
+el cliente se reconecta a la dirección que el broker anuncia, no a la que marcó.
 
 ---
 
 ## 5. Credenciales
 
-**Ningún valor real está en el repositorio.** Las plantillas con valores
-ficticios son:
-
-| Plantilla | Destino en el servidor |
-|---|---|
-| `infra/rabbitmq/.env.example` | `~/mesatech-rabbitmq/.env` en la EC2 C |
-| `infra/ec2-catalogo/ms-catalogo.env.example` | `/etc/mesatech/ms-catalogo.env` |
-| `infra/ec2-catalogo/bff.env.example` | `/etc/mesatech/bff.env` |
-| `infra/ec2-solicitudes/ms-solicitudes.env.example` | `/etc/mesatech/ms-solicitudes.env` |
-| `frontend/.env.example` | `frontend/.env` |
-
-Los archivos reales en las EC2 tienen permisos `640` y dueño `root:mesatech`:
-el servicio los lee porque corre como ese usuario, ningún otro usuario puede.
-
-El `.gitignore` excluye `.env`, `*.env`, `*.pem` y `*.ppk`, con la excepción
-`!*.env.example`.
+Ningún valor real está en el repositorio. En las instancias viven en
+`/etc/mesatech/*.env` con permisos `640` y dueño `root:mesatech`. El `.gitignore`
+excluye `.env`, `*.env`, `.pem` y `.ppk`, con excepción explícita de los
+`.env.example`.
 
 ---
 
-## 6. Despliegue
+## 6. Despliegue reproducible
 
-### Broker (EC2 C)
-
-Ver [`infra/rabbitmq/README-rabbitmq.md`](infra/rabbitmq/README-rabbitmq.md):
-instalación de Docker desde cero, `docker compose up -d`, y creación del
-virtual host, los dos usuarios de aplicación, el exchange, la cola y el binding.
-
-### Microservicios (EC2 A y B)
+### Infraestructura
 
 ```bash
-# 1. Preparar la máquina
-sudo bash infra/ec2-catalogo/preparar-maquina.sh      # o ec2-solicitudes
+# En AWS CloudShell, tras rellenar MI_IP
+bash infra/aws/crear-infra-ep3.sh
+```
 
-# 2. Crear /etc/mesatech/*.env a partir de las plantillas (chmod 640)
-# 3. Dejar los .jar en /opt/mesatech/
-# 4. Arrancar
-sudo systemctl enable --now mesatech-ms-catalogo mesatech-bff
+Crea los ocho security groups con sus reglas y las seis instancias. Es
+idempotente. Las dos RDS se crean aparte.
+
+### Brokers
+
+```bash
+# EC2 RabbitMQ
+cd infra/rabbitmq && cp env.example .env && nano .env
+docker compose up -d
+
+# EC2 Kafka
+cd infra/kafka && cp env.example .env   # KAFKA_IP_PRIVADA = IP privada de esta EC2
+docker compose up -d
+./crear-topicos.sh                      # cuatro tópicos, tres particiones cada uno
+```
+
+### Microservicios
+
+En cada EC2, compilando en la propia máquina:
+
+```bash
+sudo apt-get install -y openjdk-17-jdk maven git
+git clone https://github.com/MatiasT1997/mesatech-cloud.git
+cd mesatech-cloud/<modulo> && mvn -DskipTests package
+
+sudo useradd -r -s /usr/sbin/nologin mesatech
+sudo mkdir -p /opt/mesatech /etc/mesatech /var/log/mesatech
+sudo cp target/*.jar /opt/mesatech/
+# crear /etc/mesatech/<servicio>.env desde la plantilla, chmod 640
+sudo systemctl enable --now mesatech-<servicio>
 ```
 
 ### API Gateway
 
 ```powershell
-cd infra/api-gateway
-.\generar-openapi.ps1 -BffIp <IP-PUBLICA-DEL-BFF>
-# Importar mesatech-api-openapi-final.yaml en la consola de API Gateway
+cd infra\api-gateway
+.\generar-openapi.ps1 -BffIp <IP pública del BFF>
+# Importar mesatech-api-openapi-final.yaml, sobrescribiendo
 ```
 
 ---
 
-## 7. Pruebas
+## 7. Operación
 
-| # | Prueba | Resultado |
-|---|---|---|
-| P1 | Separación real: EC2 y RDS distintas, cada proceso con su conexión | OK |
-| P2 | Flujo completo: crear categoría → publicar → consumir → persistir | OK |
-| P3 | Consumidor detenido: el mensaje queda `Ready` en la cola, sin copia local | OK |
-| P4 | Consumo diferido: al iniciar, procesa el pendiente y la cola queda vacía | OK |
-| P5 | Reinicio del broker conservando volumen: sobreviven vhost, cola y mensajes | OK |
-| P6 | Reinicio de aplicaciones: no se pierden datos en ninguna RDS | OK |
-| P7 | Fallo de publicación: respuesta 502 controlada, el registro queda guardado | OK |
-| P8 | Continuidad EP1: login, 401, 403 por rol, 409 de la regla de estados, v1 y v2 | OK |
+### Medir el consumer lag
 
-Pruebas automatizadas: `mvn test` en los tres proyectos.
+```bash
+cd infra/kafka
+./medir-lag.sh "antes-del-lote"
+./medir-lag.sh "con-eventos-pendientes"
+./medir-lag.sh "despues-de-la-recuperacion"
+```
 
-Evidencias en [`docs/evidencias-ep2/`](docs/evidencias-ep2/), indexadas por
-criterio en [`docs/evidencias-ep2/INDICE.md`](docs/evidencias-ep2/INDICE.md).
+El lag por partición es `LOG-END-OFFSET` menos `CURRENT-OFFSET`; el total del
+grupo es la suma de sus tres particiones.
+
+### Reproducir el incidente
+
+```bash
+# Pausar el consumo sin detener la aplicación: la API sigue aceptando solicitudes
+curl -X POST http://localhost:8081/internal/operacion/consumo/creadas/pausar
+curl -X POST "http://localhost:8081/internal/operacion/lote?n=300&categoriaId=1"
+curl -X POST http://localhost:8081/internal/operacion/consumo/creadas/reanudar
+```
+
+### Reconstruir un caso desde el log
+
+```bash
+grep '"eventId":"<uuid>"' /var/log/mesatech/operacion.jsonl
+curl http://localhost:8081/internal/operacion/eventos/<uuid>
+```
+
+El archivo `operacion.jsonl` registra por cada evento: fecha UTC, nivel,
+servicio, grupo, tópico, partición, offset, key, eventId y resultado. No
+contiene tokens, contraseñas ni datos personales.
 
 ---
 
-## 8. Fuera de alcance
+## 8. Estructura del repositorio
 
-Por indicación de la evaluación: Amazon MQ, Kubernetes, ECS, EKS, Lambda,
-infraestructura como código, CI/CD, alta disponibilidad, observabilidad
-avanzada, patrón outbox, transacciones distribuidas, idempotencia completa,
-dead letter queue y reintentos avanzados.
-
-## 9. Mejoras futuras
-
-- Publicar el frontend con HTTPS y dominio propio.
-- VPC Link y subredes privadas, para no exponer el 8080 directamente a Internet.
-- Dead letter queue y patrón outbox para garantizar la entrega ante fallos.
-- Eventos de actualización y baja de categorías, no solo de creación.
-- CI/CD que compile y despliegue los artefactos sin intervención manual.
+```
+frontend/          React 18 con MSAL
+bff/               Spring Boot: valida el JWT, autoriza y orquesta
+ms-catalogo/       Categorías y prioridades · publica en RabbitMQ y Kafka
+ms-solicitudes/    Solicitudes, estados e historial · produce y consume en Kafka
+infra/
+  aws/             Script de creación de la infraestructura
+  kafka/           compose.yaml, crear-topicos.sh, medir-lag.sh
+  rabbitmq/        compose.yaml y plantilla de variables
+  api-gateway/     OpenAPI parametrizado y generador
+  ec2-*/           Unidades systemd y plantillas .env por máquina
+docs/
+  CONTRATO-EVENTOS-KAFKA.md
+  eventos/         Seis JSON: válido e inválido por tópico
+  sql/             Esquemas de ambas bases
+  evidencias-ep2/  Capturas de la entrega anterior
+entregables/       Informes y presentaciones
+```
 
 ---
 
-**Integrantes:** Matías Fabián Tudela Bongiorno · Eduardo Lecayerot Campos Sánchez
-**Sección:** 003V · **Docente:** Paulo Andrés Berríos Díaz
+## 9. Fuera de alcance
+
+Por indicación de la evaluación: Amazon MQ, MSK, Kubernetes, ECS, EKS, Lambda,
+infraestructura como código, CI/CD, alta disponibilidad y observabilidad
+avanzada. Tampoco se implementan patrón outbox, transacciones distribuidas,
+idempotencia completa ni dead letter queue con política de reintentos.
+
+Lo que sí hay son **mitigaciones documentadas**: el `eventId` es único en las
+tablas de seguimiento, de modo que una reentrega actualiza en lugar de duplicar.
+Es una mitigación, no una garantía de procesamiento exactamente una vez.
+
+## 10. Mejoras futuras
+
+- **Patrón outbox**, para que la escritura y la publicación dejen de poder divergir
+- **Dead letter queue** con límite de reintentos y reproceso manual
+- Eventos de actualización y baja, no solo de creación
+- Replicar el catálogo de prioridades por evento, como ya se hace con las categorías
+- **VPC Link** con subredes privadas, para no exponer el 8080 a Internet
+- Frontend con HTTPS y dominio propio, con certificado válido
+- Clúster Kafka de varios brokers con replicación mayor que 1
+- CI/CD que compile y despliegue sin intervención manual
