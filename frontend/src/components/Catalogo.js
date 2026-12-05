@@ -15,6 +15,8 @@ export default function Catalogo({ esAdmin }) {
   const [disponibles, setDisponibles] = useState([]);
   const [cat, setCat] = useState({ nombre: "", descripcion: "" });
   const [pri, setPri] = useState({ nombre: "", nivel: 3, slaHoras: 24 });
+  // EP3: nombre que el administrador esta escribiendo para cada prioridad.
+  const [renombres, setRenombres] = useState({});
   const [error, setError] = useState(null);
   const [ok, setOk] = useState(null);
 
@@ -58,6 +60,23 @@ export default function Catalogo({ esAdmin }) {
     if (await ejecutar("POST", "/v1/catalogo/prioridades", body, "Prioridad creada")) {
       setPri({ nombre: "", nivel: 3, slaHoras: 24 });
     }
+  };
+
+  /**
+   * EP3 - regla 3. Al guardar un nombre distinto, ms-catalogo publica el evento
+   * prioridad.renombrada y su consumidor decide si el cambio es solo de formato
+   * o si necesita revision. El resultado aparece en la pestana Seguimiento.
+   */
+  const renombrarPrioridad = async (p) => {
+    const nombre = renombres[p.id];
+    if (nombre === undefined || nombre === p.nombre) {
+      setError(null);
+      setOk("El nombre no cambió: no se publica evento.");
+      return;
+    }
+    const hecho = await ejecutar("PUT", `/v1/catalogo/prioridades/${p.id}`,
+      { ...p, nombre }, `Prioridad #${p.id} renombrada. Revisa la pestaña Seguimiento.`);
+    if (hecho) setRenombres({ ...renombres, [p.id]: undefined });
   };
 
   const toggleCategoria = (c) =>
@@ -114,6 +133,12 @@ export default function Catalogo({ esAdmin }) {
         </table>
 
         <h4>Prioridades</h4>
+        <p className="muted">
+          EP3: al guardar un nombre distinto, Catálogo publica el evento de renombre en
+          Kafka. Un cambio que solo altera mayúsculas o espacios se marca como corrección
+          de formato; cualquier otro queda para revisión. El resultado se ve en la
+          pestaña <strong>Seguimiento</strong>.
+        </p>
         <table>
           <thead><tr><th>#</th><th>Nombre</th><th>Nivel</th><th>SLA (h)</th>{esAdmin && <th>Acciones</th>}</tr></thead>
           <tbody>
@@ -121,11 +146,19 @@ export default function Catalogo({ esAdmin }) {
               <tr key={p.id}>
                 <td>{p.id}</td><td>{p.nombre}</td><td>{p.nivel}</td><td>{p.slaHoras}</td>
                 {esAdmin && (
-                  <td>
-                    <button className="btn chico peligro"
-                      onClick={() => ejecutar("DELETE", `/v1/catalogo/prioridades/${p.id}`, undefined, "Prioridad eliminada")}>
-                      Eliminar
-                    </button>
+                  <td className="acciones">
+                    <input value={renombres[p.id] ?? p.nombre}
+                      title="Cambia el nombre y guarda: publica el evento de renombre"
+                      onChange={(e) => setRenombres({ ...renombres, [p.id]: e.target.value })} />
+                    <div>
+                      <button className="btn chico" onClick={() => renombrarPrioridad(p)}>
+                        Guardar nombre
+                      </button>
+                      <button className="btn chico peligro"
+                        onClick={() => ejecutar("DELETE", `/v1/catalogo/prioridades/${p.id}`, undefined, "Prioridad eliminada")}>
+                        Eliminar
+                      </button>
+                    </div>
                   </td>
                 )}
               </tr>

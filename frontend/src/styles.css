@@ -82,3 +82,5 @@ pre.token { word-break: break-all; }
 }
 .chip.ok { background: #dcfce7; color: #166534; }
 .chip.pendiente { background: #fef3c7; color: #92400e; }
+
+.mono { font-family: Consolas, "Courier New", monospace; font-size: .8rem; }

@@ -1,7 +1,7 @@
 openapi: "3.0.1"
 info:
   title: mesatech-api
-  description: API de MesaTech Cloud (DSY1107 EP2 - mensajeria y persistencia independiente)
+  description: API de MesaTech Cloud (DSY1107 EP3 - eventos con Kafka sobre la base de la EP2)
   version: "1.0"
 x-amazon-apigateway-cors:
   allowOrigins:
@@ -35,6 +35,19 @@ paths:
         requestParameters:
           "overwrite:path": "$request.path"
   "/v1/categorias-disponibles":
+    get:
+      responses:
+        default:
+          description: Respuesta del BFF
+      x-amazon-apigateway-integration:
+        type: http_proxy
+        httpMethod: ANY
+        uri: "http://BFF_IP:8080"
+        connectionType: INTERNET
+        payloadFormatVersion: "1.0"
+        requestParameters:
+          "overwrite:path": "$request.path"
+  "/v1/seguimiento":
     get:
       responses:
         default:

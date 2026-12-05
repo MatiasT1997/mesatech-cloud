@@ -5,6 +5,7 @@ import com.mesatech.solicitudes.dto.Dtos.Usuario;
 import com.mesatech.solicitudes.model.SeguimientoSolicitud;
 import com.mesatech.solicitudes.repository.SeguimientoRepository;
 import com.mesatech.solicitudes.service.SolicitudService;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
@@ -127,6 +128,18 @@ public class OperacionController {
                         "El evento " + eventId + " no produjo ninguna escritura de negocio. "
                         + "Si fue rechazado por validacion, su motivo esta en operacion.jsonl "
                         + "y el mensaje en el topico mesatech.eventos.rechazados."));
+    }
+
+    /**
+     * Ultimos resultados de regla escritos en el RDS, del mas reciente al mas
+     * antiguo. Es la vista que consume el frontend para mostrar, por cada
+     * evento, en que particion y con que offset llego y que decidio la regla.
+     */
+    @GetMapping("/seguimiento")
+    public List<SeguimientoSolicitud> recientes(@RequestParam(defaultValue = "20") int limite) {
+        int n = Math.min(Math.max(limite, 1), 100);
+        return seguimiento.findAll(
+                PageRequest.of(0, n, Sort.by(Sort.Direction.DESC, "procesadoEn"))).getContent();
     }
 
     @GetMapping("/seguimiento/{solicitudId}")

@@ -67,6 +67,18 @@ public class SolicitudesClient {
         return http.get().uri("/internal/categorias").retrieve().body(JsonNode.class);
     }
 
+    /** EP3: ultimos resultados de regla escritos en RDS Solicitudes. */
+    public JsonNode seguimientoReciente(int limite) {
+        return http.get().uri(b -> b.path("/internal/operacion/seguimiento")
+                        .queryParam("limite", limite).build())
+                .retrieve().body(JsonNode.class);
+    }
+
+    /** EP3: estado de los listeners de Kafka (corriendo o pausados). */
+    public JsonNode consumo() {
+        return http.get().uri("/internal/operacion/consumo").retrieve().body(JsonNode.class);
+    }
+
     private static String enc(String v) {
         return v == null ? "" : URLEncoder.encode(v, StandardCharsets.UTF_8);
     }

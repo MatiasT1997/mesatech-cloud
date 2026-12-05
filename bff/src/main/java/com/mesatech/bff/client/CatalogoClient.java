@@ -41,6 +41,18 @@ public class CatalogoClient {
                 .body(body).retrieve().body(JsonNode.class);
     }
 
+    /** EP3: ultimos resultados de la regla de renombre en RDS Catalogo. */
+    public JsonNode seguimientoReciente(int limite) {
+        return http.get().uri(b -> b.path("/internal/operacion/seguimiento")
+                        .queryParam("limite", limite).build())
+                .retrieve().body(JsonNode.class);
+    }
+
+    /** EP3: estado de los listeners de Kafka. */
+    public JsonNode consumo() {
+        return http.get().uri("/internal/operacion/consumo").retrieve().body(JsonNode.class);
+    }
+
     public void eliminar(String tipo, Long id) {
         http.delete().uri("/internal/catalogo/{tipo}/{id}", tipo, id).retrieve().toBodilessEntity();
     }

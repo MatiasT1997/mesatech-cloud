@@ -2,6 +2,7 @@ package com.mesatech.catalogo.controller;
 
 import com.mesatech.catalogo.model.SeguimientoPrioridad;
 import com.mesatech.catalogo.repository.SeguimientoPrioridadRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
@@ -51,6 +52,14 @@ public class OperacionController {
                         "El evento " + eventId + " no produjo escritura de negocio. Si fue "
                         + "rechazado por validacion, el motivo esta en operacion.jsonl y el "
                         + "mensaje en mesatech.eventos.rechazados."));
+    }
+
+    /** Ultimos resultados de la regla de renombre, del mas reciente al mas antiguo. */
+    @GetMapping("/seguimiento")
+    public List<SeguimientoPrioridad> recientes(@RequestParam(defaultValue = "20") int limite) {
+        int n = Math.min(Math.max(limite, 1), 100);
+        return seguimiento.findAll(
+                PageRequest.of(0, n, Sort.by(Sort.Direction.DESC, "procesadoEn"))).getContent();
     }
 
     @GetMapping("/seguimiento/{prioridadId}")

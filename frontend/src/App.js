@@ -10,6 +10,7 @@ import Encabezado from "./components/Encabezado";
 import MisSolicitudes from "./components/MisSolicitudes";
 import Bandeja from "./components/Bandeja";
 import Catalogo from "./components/Catalogo";
+import Seguimiento from "./components/Seguimiento";
 import TokenInfo from "./components/TokenInfo";
 
 export default function App() {
@@ -69,6 +70,7 @@ function Principal() {
     { id: "mias", texto: "Mis solicitudes", visible: true },
     { id: "bandeja", texto: "Bandeja de atención", visible: esGestor },
     { id: "catalogo", texto: esAdmin ? "Catálogo (admin)" : "Catálogo", visible: true },
+    { id: "seguimiento", texto: "Seguimiento (Kafka)", visible: esGestor },
     { id: "token", texto: "Token y pruebas", visible: true },
   ];
 
@@ -87,6 +89,7 @@ function Principal() {
       {tab === "mias" && <MisSolicitudes />}
       {tab === "bandeja" && esGestor && <Bandeja esAdmin={esAdmin} />}
       {tab === "catalogo" && <Catalogo esAdmin={esAdmin} />}
+      {tab === "seguimiento" && esGestor && <Seguimiento />}
       {tab === "token" && <TokenInfo token={token} claims={claims} />}
     </>
   );
